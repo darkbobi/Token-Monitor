@@ -1,0 +1,17 @@
+*.sqlite*
+*.db
+*.jsonl
+*.log
+*.csv
+*.zip
+*.exe
+*.pdb
+*.lnk
+codex-path.txt
+.env*
+auth.json
+config.toml
+node_modules/
+.vscode/
+.DS_Store
+Thumbs.db

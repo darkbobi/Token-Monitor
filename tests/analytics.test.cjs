@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict'),a=require('../scripts/analytics.cjs'),q=require('../scripts/quota.cjs'),fs=require('node:fs'),path=require('node:path')
+const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'token-monitor-')),db=q.history(tmp)
+const now=Date.now(),start=now-36000000,reset=start+604800000
+const points=Array.from({length:7},(_,j)=>({at:start+3600000*j,source:'log',windows:[{reset,minutes:10080,pct:100-j}]}))
+const events=points.map((p,j)=>({t:p.at,i:800,c:400,o:200,model:'xyz'}))
+assert.equal(a.dedup([{key:'a',points:events},{key:'b',sub:true,points:events}]).length,7)
+const f=a.forecast(points,events,now)[0]
+assert.equal(f.samples,6);assert.equal(f.unit,1000);assert.equal(f.estimate,94000)
+assert.equal(a.forecast(points,events,reset+1)[0].estimate,null)
+assert.equal(a.forecast([...points,{at:now,windows:[{reset:now+604800000,minutes:10080,pct:99}]}],events,now)[0].samples,0)
+assert(db.save('one',points));assert(db.save('two',points.slice(0,2)));assert.equal(db.get('one').filter(v=>v.at>=start&&v.at<=points.at(-1).at).length>=7,true)
+assert.equal(db.get('none').length,0);db.close();fs.unlinkSync(path.join(tmp,'monitor.sqlite'));fs.rmdirSync(tmp)
+const t=a.measure({start:1000,end:6000,spans:[[2000,4000,'tool'],[3500,5000,'tool']],points:[{t:6000,o:100,i:50,c:40}]},now)
+assert.equal(t.rate,20);assert.equal(t.active,50);assert.equal(t.toolMs,3000)
+const items=new Map(['a','b'].map((account,i)=>[account,{account,key:account,rows:[],points:events.slice(0,i+1),turns:[],history:points.slice(0,i+1)}]))
+const fake={save(){return false}},snap={errors:0}
+const d=a.snapshot(items,'a','b',path.join(tmp,'no-sessions'),null,fake,snap)
+assert.equal(d.account,'b');assert.equal(d.files,1);assert.equal(d.rows.reduce((v,r)=>v+r.i+r.o,0),2000);assert.equal(d.network,null)
+assert.equal(d.persistent,false)
+console.log('quota resets, history, account isolation, offline fallback, duplicate child, overlapping tools: OK')
