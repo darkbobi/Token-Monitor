@@ -23,7 +23,7 @@ if ($FollowChatGPT) {
     if (Test-Path -LiteralPath $link) { throw "Startup shortcut already exists: $link" }
 }
 $files = @(
-    'SKILL.md','agents\openai.yaml','scripts\analytics.cjs','scripts\diagnostics.cjs',
+    'LICENSE','NOTICE.md','PRIVACY.md','SECURITY.md','SKILL.md','agents\openai.yaml','scripts\analytics.cjs','scripts\diagnostics.cjs',
     'scripts\meter.cjs','scripts\open.cjs','scripts\quota.cjs','scripts\panel.html',
     'scripts\panel.css','scripts\panel.js','scripts\TokenTray.cs','scripts\ChatGPTMonitor.cs'
 )

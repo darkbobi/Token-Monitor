@@ -1,5 +1,7 @@
 # Token监测
 
+[MIT 许可证](LICENSE) · [版权与第三方说明](NOTICE.md) · [隐私说明](PRIVACY.md) · [安全报告](SECURITY.md)
+
 在 Codex 侧栏查看本轮任务的输出速度、Token 用量和订阅剩余额度。面板运行在本机，支持 Windows 托盘和跟随 ChatGPT 桌面应用启动。
 
 这是独立开发的 Codex 技能，调用名为 `$token-monitor`。项目不隶属于 OpenAI。
@@ -61,7 +63,7 @@ node .\scripts\open.cjs
 
 - 服务只监听 `127.0.0.1:47683`，无需输入 API Key。账号额度查询使用已登录的 Codex 客户端，可能连接官方服务。仅在可信的本机环境使用，避免把端口映射到公网。
 - 本地解析 `CODEX_HOME`（默认 `~/.codex`）下的会话日志及可用的诊断日志。用量数据库仅保存账号摘要和额度快照，默认保留 90 天，位于 `%LOCALAPPDATA%\CodexTokenMonitor\monitor.sqlite`。
-- CSV 含用量、时间和匿名编号等信息。分享文件或截图前请自行检查。无需把本机日志、额度数据库或登录文件放进仓库。
+- CSV 含用量、时间和可关联的摘要编号等信息。分享文件或截图前请自行检查。无需把本机日志、额度数据库或登录文件放进仓库。
 - 诊断字段取决于客户端版本。无法读取官方接口时可查本机快照，数据不足时部分预测或指标可能为空。
 
 ## 测试与卸载
@@ -69,3 +71,9 @@ node .\scripts\open.cjs
 运行 `node --test tests/analytics.test.cjs`。测试使用合成数据和临时 SQLite 库，覆盖额度重置、账号隔离、子任务去重、重叠工具计时和离线回退。
 
 要停用联动，请按 Win + R 并输入 `shell:startup`，移除 `ChatGPT Token Monitor.lnk`。在系统托盘退出助手，关闭面板，等待本机服务空闲退出。确认不再需要后，可移除安装的 `token-monitor` 技能目录。历史额度数据库独立保存在上述本机目录，卸载技能不会删除它。
+
+## 开源许可
+
+Copyright (c) 2026 darkbobi
+
+本项目采用 [MIT 许可证](LICENSE)。允许商用、修改和闭源分发，请在软件副本或实质性部分中保留版权声明和许可声明。安装脚本会将许可原文一同复制到技能目录。详情见[版权与第三方说明](NOTICE.md)。
