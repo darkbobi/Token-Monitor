@@ -51,13 +51,6 @@ function bars(values,labels,id,base=0,suffix=''){
   return '<button aria-label="'+safe(tx)+'" title="'+safe(tx)+'" data-bar="'+safe(tx)+'" data-caption="'+id+'"><i class="'+(!v?'emptybar':'')+'" style="height:'+Math.max(1,v/hi*100)+'%"></i></button>'
  }).join('')+(base?'<span class="reference" style="bottom:'+base/hi*100+'%"></span>':'')+'</div><div class="axis">'+[...ticks].map(i=>'<span>'+safe(labels[i])+'</span>').join('')+'</div><div class="muted gap" id="'+id+'">'+safe(pinnedBar?.id===id?pinnedBar.label:'峰值 '+labels[values.indexOf(Math.max(...values))]+' · '+(suffix?dec(Math.max(...values))+suffix:n(Math.max(...values))+' tokens'))+'</div>'
 }
-function limits(w,i,short=false){
- const expired=w.reset&&w.reset<=Date.now(),color=w.pct<15?'var(--warn)':C[i%2];
- return '<div class="quotaRow"><div class="between"><b>'+(w.minutes===300?'5 小时':w.minutes===10080?'每周':w.minutes+' 分钟')+'剩余</b><span class="major" style="color:'+color+'">'+(expired?'—':w.pct+'%')+'</span></div>'+track(expired?0:w.pct,color)+'<div class="between"><small>'+stamp(w.reset)+' 重置</small><small data-clock="'+w.reset+'"></small></div></div>'
-}
-function quotaCard(){
- return '<section>'+title('订阅额度',link('预测',2))+(data.windows.map(limits).join('')||note('没有可用的额度记录'))+note((data.live?'官方接口已连接':'本地快照')+(data.windows.length?' · '+(data.windows[0].source==='official'?'官方读取':'日志快照')+' '+stamp(data.windows[0].at):''))+'</section>'
-}
 function current(){
  const here=data.tasks.filter(t=>t.current);
  return here[which]||here[0]||data.tasks.find(t=>t.id===data.focus)
@@ -71,6 +64,7 @@ function health(t,d){
  }
  if(severe>=prefs.streak)return ['持续大幅降速','bad'];
  if(count>=prefs.streak)return ['持续降速','warn'];
+ if(d.identity?.state==='different'||d.identity?.rerouted)return ['查看模型记录','warn'];
  if(d.flags.length)return ['配置有变化','warn'];
  if(d.samples<5)return ['基准积累中','muted'];
  if(d.delta!=null&&cut(d.delta)>0)return ['本轮偏慢','warn'];
@@ -90,16 +84,6 @@ function pick(t){
  const enabled=data.tasks.filter(v=>v.current).length>1;
  return '<div class="between">'+(t?modelLine(t):'<b>本机汇总</b>')+(enabled?seg('which',[[0,'本轮'],[1,'上一轮']],which):chip('最近任务','muted'))+'</div>'
 }
-function hero(t,d){
- const running=t.status==='live',end=t.end||data.at,window=Math.min(60000,t.elapsed);
- const recent=d.requests.filter(r=>r.at>end-window-1);
- const rate=running?sum(recent,'o')*1000/window:t.rate,perM=running?total(recent)*60000/window:(t.input+t.output)*60000/t.elapsed;
- return '<section class="hero">'+title(running?'近 60 秒输出均速':'任务全程输出均速',chip(...health(t,d)))+
- '<div class="between mt"><div class="metric">'+(t.n?dec(rate):'—')+'<small>tokens/s</small></div><small>'+status(t)+' · '+duration(t.elapsed)+'</small></div>'+
- '<div class="grow gap">'+liveLine(t,d)+'</div>'+
- stats([['扣工具估速',dec(t.active)+'<small style="display:inline"> t/s</small>','good'],['用量 / 分钟',compact(perM),'',n(perM)],['任务累计',compact(t.input+t.output),'',n(t.input+t.output)]])+
- '<div class="between gap"><small>含工具与等待 · 数值按批次更新</small>'+link('性能明细',1)+'</div></section>'
-}
 function spanRows(){
  const now=new Date(data.at),begin=new Date(local(now)+'T00:00:00');
  if(scope==='week')begin.setDate(begin.getDate()-6);
@@ -115,19 +99,134 @@ function breakdown(a){
  const arr=[...groups].sort((x,y)=>y[1]-x[1]);
  return '<div class="track mt">'+arr.map(([m,v],i)=>'<i style="flex:'+v+';background:'+C[i%C.length]+'"></i>').join('')+'</div>'+arr.map(([m,v],i)=>'<div class="item"><i class="dot" style="background:'+C[i%C.length]+'"></i><span>'+safe(m)+'</span><b>'+n(v)+'</b><small>'+pct(v*100/total(a))+'</small></div>').join('')
 }
+function volume(v){
+ if(v==null||!Number.isFinite(v))return '—';
+ if(prefs.precision)return n(Math.round(v));
+ return compact(v);
+}
+const weeklyWindow=()=>data.windows.find(x=>x.minutes===10080&&x.reset>data.at);
+function dial(v){
+ const segments=Array.from({length:72},(_,i)=>'<path d="M80 7V17" stroke="'+(i*100/72<v?'var(--accent)':'var(--gaugeBase)')+'" stroke-width="3" stroke-linecap="round" transform="rotate('+(i*5)+' 80 80)"/>').join('');
+ return '<div class="dial"><svg aria-hidden="true" viewBox="0 0 160 160">'+segments+'</svg><div><b>'+v+'<em>%</em></b><small>周额度剩余</small></div></div>';
+}
+function weeklyHero(w,detail=false){
+ const h=data.windows.find(v=>v.minutes===300&&v.reset>data.at);
+ const linkTo=detail?link('返回总览',0):link('预测依据',2);
+ const short=h?'<div class="shortrow"><span>5 小时剩余</span><b>'+h.pct+'%</b>'+track(h.pct,C[2])+'<small>'+stamp(h.reset)+' 重置</small></div>':'';
+ if(!w)return '<section class="weekCard">'+title('整周 Token 预估',linkTo)+note('等待本周期的额度快照。当前没有可用的周额度记录。')+short+'</section>';
+ const count=w.samples+(w.hasHistory&&w.weight<1?w.history.count:0);
+ const badge=w.unit?chip(w.basis+' · '+count+' 组','muted'):'';
+ const reset='<div class="between expiry"><span>'+stamp(w.reset)+' 重置</span><span data-clock="'+w.reset+'"></span></div>';
+ const confidence=w.unit?'<span class="'+(!w.recent||w.samples<3?'warn':'muted')+'">可信度 · '+w.reliability+'</span>':'<span class="muted">等待额度变化</span>';
+ return '<section class="weekCard">'+
+ '<div class="between"><div class="flex"><h2>整周 Token 预估</h2>'+badge+'</div>'+linkTo+'</div>'+
+ '<div class="weekBody"><div class="weekLead">'+
+ '<div class="weekNumber" title="'+(w.full?n(Math.round(w.full)):'')+'">'+(w.full?'<em>约</em>'+volume(w.full):'待估算')+'</div>'+
+ '<div class="weekNote">'+confidence+'<small>含缓存输入</small></div>'+
+ '<div class="weekFacts"><div><small>预计还可用</small><strong class="good">'+volume(w.left)+'</strong></div><div><small>本周本机已用</small><strong>'+volume(w.total)+'</strong></div></div>'+
+ '</div><div class="meterArea">'+dial(w.pct)+reset+'</div></div>'+
+ '<div class="shortBox">'+short+'<div class="source"><span>'+(w.source==='official'?'官方快照':'日志快照')+' · '+stamp(w.at)+'</span><span>'+(w.recent?'百分比为记录值，Token 为估算':'快照超过 1 小时')+'</span></div></div></section>';
+}
+function rhythm(w){
+ if(!w)return '';
+ const elapsed=Math.max(0,Math.min(100,100*(data.at-w.start)/604800000)),used=100-w.pct;
+
+ const timeLeft=(w.reset-data.at)/86400000;
+ const timeWindow=timeLeft<1?'重置前还可用':'到重置前，平均每天可用';
+ const dailyVal=timeLeft<1?w.left:w.daily;
+ const stable=w.eta!=null;
+ const shortage=w.eta<w.reset&&stable;
+ const label=!w.pct?'额度已用完':!stable?'观察中':shortage?'消耗偏快':'可用到重置';
+ const detail=!w.pct?'等待周额度重置。':!w.recent?'快照较旧，更新时间不足以判断当前节奏。':shortage?'按已观察到的消耗速度，预计 '+stamp(w.eta)+' 用完。':stable?'按本周平均速度推算，可用到下次重置。':'记录满 6 小时且消耗达到 3 个百分点后，再判断能否用到重置。';
+ return '<section class="pace">'+title('用量节奏',chip(label,!w.pct||shortage?'warn':stable?'':'muted'))+
+ '<div class="paceMetric"><small>'+timeWindow+' · 估算</small><div class="major">'+volume(dailyVal)+' <small>Token</small></div></div>'+
+ '<div class="paceBars">'+row('本周时间已过',pct(elapsed))+track(elapsed,C[1])+row('周额度已用',pct(used))+track(used,C[0])+'</div>'+
+ '<div class="paceFoot">'+note(detail)+'</div></section>';
+}
+function evidence(t,d){
+ const v=d.identity||{state:'unknown',matches:[]};
+ const name=safe(v.reported||v.route||t.model||'未知');
+ const labels={
+  same:'返回标识一致',different:'返回标识不同',reported:'已记录返回标识',
+  route:'记录到重路由',associated:'仅有历史关联',ambiguous:'指纹对应多个标识',
+  unseen:'首次见到此指纹',unknown:'实际模型未确认'
+ };
+ const status=labels[v.state]||labels.unknown;
+ const tone=v.state==='same'?'':v.state==='different'||v.rerouted||v.changed?'warn':'muted';
+ return {v,name,status,tone};
+}
+function modelStrip(t,d){
+ const {v,name,status,tone}=evidence(t,d);
+ return '<button class="idStrip" data-tab="1" title="查看模型证据和指纹记录"><span><small>'+(v.reported?'返回':v.route?'路由目标':'请求')+'</small><b>'+name+'</b></span><span class="'+(tone||'good')+'">'+status+' · 指纹 ↗</span></button>';
+}
+function identityPanel(t,d){
+ const {v,name,status,tone}=evidence(t,d);
+ const hint=v.reported?'响应元数据直接记录了模型名。名称不同可能来自别名、版本或路由变化。':
+   v.rerouted?'客户端记录到了路由变化。尚未收到路由后的模型返回标识。':
+   v.fp?'目前只有后端配置指纹。历史关联可以帮助比较，但无法仅凭指纹确定模型。':
+   '本轮没有可用的主模型响应标识或系统指纹。请求配置、速度和上下文长度都无法单独确认实际模型。';
+ const association=v.matches.length?v.matches.map(safe).join('、')+'（'+v.matchCount+' 个历史任务）':v.fp?'暂无已配对记录':'无指纹可比较';
+ const context=v.context?n(v.context)+' tokens':'未提供';
+ const spec=v.compatible==null?'无法对照':v.compatible?'与请求规格相符':'与目录规格不同';
+ return '<section class="ident">'+title('模型指纹',chip(status,tone))+
+ '<div class="idGrid"><div>'+row('请求模型',safe(t.model||'未记录'))+row('响应模型',safe(v.reported||'未提供'))+
+ row('路由目标',safe(v.route||(v.rerouted?'记录到变更':'未记录')))+
+ row('请求 / 返回档位',safe(t.tier||'未知')+' / '+safe(d.reportedTier||'未提供'))+
+ '</div><div>'+row('系统指纹','<span class="mono">'+safe(v.fp||'未提供')+'</span>')+
+ row('同指纹历史关联',association)+row('上下文窗口',context)+row('本机目录对照',spec+(v.compatibleCount>1?' · '+v.compatibleCount+' 个标识相符':''))+'</div></div>'+
+ tip((v.changed?'<strong>观察到指纹变化。</strong> 后端配置可能有更新。<br>':'')+hint)+
+ '<details><summary>如何判断当前使用的模型</summary>'+
+ note('按本轮主响应的 model 和 system_fingerprint 字段比对。只用同账号历史中同一个响应同时出现的指纹与返回名称建立关联。自动审查记录不参与比对。')+
+ note('上下文窗口来自本机日志，与本机模型目录的标称值或有效值比较。不同模型可以共用窗口规格，配置也可以覆盖它。')+
+ note('指纹描述后端配置，不保证模型唯一性。'+(v.at?'最近一次主响应或路由记录于 '+stamp(v.at)+'。':''))+'</details></section>';
+}
+
+function taskHero(t,d){
+ if(!t)return '<section class="speed">'+title('任务速度')+note('等待本机出现第一条任务用量记录。')+'</section>';
+ const running=t.status==='live',end=t.end||data.at,win=Math.max(1,Math.min(60000,t.elapsed));
+ const recent=d.requests.filter(r=>r.at>end-win-1);
+ const rate=running?sum(recent,'o')*1000/win:t.rate,perM=running?total(recent)*60000/win:(t.input+t.output)*60000/Math.max(t.elapsed,1);
+ const controls=data.tasks.filter(v=>v.current).length>1?seg('which',[[0,'本轮'],[1,'上一轮']],which):chip(t.current?'本轮':'最近任务','muted');
+ return '<section class="speed">'+title(running?'近 60 秒输出均速':'任务全程输出均速',controls)+
+ '<div class="between speedValue"><div class="metric">'+(t.n?dec(rate):'—')+'<small>tokens/s</small></div>'+chip(...health(t,d))+'</div>'+
+ modelStrip(t,d)+'<div class="between speedModel gap"><small>推理 '+safe(t.effort)+' · '+safe(t.tier)+'</small><small>'+status(t)+' · '+duration(t.elapsed)+'</small></div>'+
+ '<div class="grow gap">'+liveLine(t,d)+'</div>'+
+ stats([['扣工具估速',dec(t.active)+'<small style="display:inline"> t/s</small>','good'],['用量 / 分钟',compact(perM),'',n(perM)],['任务累计',compact(t.input+t.output),'',n(t.input+t.output)]])+
+ '<div class="between gap"><small>全程速度含工具与等待</small>'+link('性能明细',1)+'</div></section>';
+}
 function overview(t,d){
+ const w=weeklyWindow();
+ if(prefs.mini)return weeklyHero(w)+taskHero(t,d)+'<button data-action="compact">展开完整面板</button>';
  const {a,vals,labels}=spanRows(),i=sum(a,'i'),c=sum(a,'c'),o=sum(a,'o');
  const events=data.network?.filter(x=>x.t>=data.at-3600000);
  const net=events?['403','连接失败','重试'].map((label,j)=>label+' '+events.filter(x=>x.values[j]).length).join(' · '):'日志不可用';
- return '<div class="grid">'+(t?hero(t,d):'<section>尚无任务数据</section>')+quotaCard()+'</div>'+
- (prefs.mini?'<button data-action="compact">展开完整面板</button>':
- '<section>'+title('本机用量',seg('scope',[['day','今天'],['week','近 7 天'],['month','本月']],scope))+
- '<div class="grid mt"><div><span class="major">'+n(total(a))+'</span> <small>tokens</small>'+bars(vals,labels,'dayTip')+'</div><div>'+breakdown(a)+
- note('缓存命中 '+(i?pct(100*c/i):'—')+' · 输出 '+n(o))+'</div></div>'+
- '<details><summary>输入与缓存明细</summary>'+stats([['未缓存输入',n(i-c)],['命中缓存',n(c)],['推理输出',n(sum(a,'r'))]])+note('推理已包含在输出中。主任务与独立子任务均计入，去除跨会话重复的相同时间用量记录。')+'</details></section>'+
- '<section class="between"><span>近一小时 <small> · '+net+'</small></span>'+link('网络诊断',4)+'</section>')
+ return '<div class="front">'+weeklyHero(w)+taskHero(t,d)+rhythm(w)+
+ '<section class="usage">'+title('本机用量',seg('scope',[['day','今天'],['week','近 7 天'],['month','本月']],scope))+
+ '<div class="major gap">'+n(total(a))+' <small>tokens</small></div>'+bars(vals,labels,'dayTip')+
+ breakdown(a)+note('输入缓存命中率 '+(i?pct(100*c/i):'—')+' · 输出 '+n(o))+
+ '<details><summary>输入与缓存明细</summary>'+stats([['未缓存输入',n(i-c)],['命中缓存',n(c)],['推理输出',n(sum(a,'r'))]])+note('缓存命中率指输入 Token 中重复利用的占比，与电脑内存占用无关。推理已计入输出。')+'</details></section></div>'+
+ '<section class="between"><span>近一小时 <small> · '+net+'</small></span>'+link('网络诊断',4)+'</section>';
 }
-
+function quotaPage(){
+ const w=weeklyWindow();
+ if(!w)return weeklyHero(null,true);
+ const steps=w.steps.slice().reverse();
+ const points=w.current,prior=w.history;
+ const fraction=Math.round(w.weight*100),history=w.hasHistory?100-fraction:0;
+ const line=(label,sample,share)=>'<div class="evline"><span>'+label+'<small>'+sample.count+' 个区间 · '+sample.points+' 个百分点</small></span><b>'+volume(sample.unit)+'</b><span>'+share+'%</span></div>';
+ const blend=w.unit?'<div class="mix"><div class="track"><i style="width:'+fraction+'%;background:var(--accent)"></i><i style="width:'+history+'%;background:var(--violet)"></i></div><div class="between"><small class="good">本周 '+fraction+'%</small><small class="violet">历史 '+history+'%</small></div></div>':'';
+ const info='<section class="basis">'+title('整周预估怎么算',chip(w.unit?w.basis:'样本不足','muted'))+
+ '<div class="evline captions"><span>记录范围</span><span>每 1% 用量</span><span>权重</span></div>'+
+ line('本周期',points,fraction)+line('历史周期',prior,history)+blend+
+ (w.unit?tip('<strong>'+volume(w.unit)+' × 100 ≈ '+volume(w.full)+' Token</strong><br>余量按每 1% 的估计值乘以剩余 '+w.pct+'% 计算。'):tip('等待本周首次有效变化，或至少 3 组有效的历史记录。'))+
+ note('先按每个范围内的总用量除以总降幅，再按权重合并。只比较当前账号近 28 天内最多 3 个历史周期，剔除本机记录覆盖不到一半降幅的周期。本周每增加一个有效区间，权重提高 10 个百分点，达到 10 组后仅用本周。历史不足时只看本周。')+
+ note('百分比有取整误差。模型、缓存、其他设备及未记录的用量都会改变折算结果。整周预估不代表官方固定上限。')+'</section>';
+ const cycle='<section class="cycle">'+title('本周记录')+row('周期开始',stamp(w.start))+row('下次重置',stamp(w.reset))+row('本机累计',n(w.total))+row('其中缓存输入',n(w.cached))+row('本周平均消耗',w.pace==null?'样本不足':dec(w.pace)+' 个百分点 / 天')+note('周期开始时间按重置时间向前推 7 天。缓存输入已经计入累计。')+'</section>';
+ return '<div class="front detailFront">'+weeklyHero(w,true)+rhythm(w)+info+cycle+'</div>'+
+ '<section>'+title('周额度变化',steps.length?'<button data-action="quotaCSV">导出 CSV</button>':'')+
+ table(['记录时间','剩余变化','区间 Token','每 1%','缓存率','输出'],steps.map(x=>[stamp(x.at),x.from+'% → '+x.to+'%',n(x.tokens),n(x.each),x.tokens>x.out?pct(x.cache*100/(x.tokens-x.out)):'—',n(x.out)]),'quotahist')+
+ note('只计算额度变化时能配对的本机用量。最近一次下降之后新增的 Token 仍计入本机累计。预计余量由账户剩余百分比换算，不等于整周预估减本机累计。')+'</section>';
+}
 function requests(t,d){
  return '<section>'+title('请求批次',chip('有效计时 '+t.coverage+' / '+t.n,'muted'))+note('按用量增量分批。扣除已记录的工具时间，保留推理、网络和其他等待，无法精确测出纯模型速度。')+
  table(['时间','输入','缓存','输出','含推理','间隔','工具','估速 t/s'],d.requests.slice().reverse().map(r=>[clock(r.at,true),n(r.i),n(r.c),n(r.o),n(r.r),sec(r.ms),sec(r.toolMs),r.active?dec(r.o*1000/r.active):'—']),'requests')+'</section>'
@@ -144,36 +243,13 @@ function compare(t,d){
  stats([['首 Token 延迟',t.ttft!=null?sec(t.ttft):t.status==='live'?'完成后显示':'—'],['同类中位数',sec(d.tt)],['工具次数',n(t.tools)]])+
  '<div class="track mt"><i style="flex:'+Math.max(0,t.elapsed-t.toolMs)+';background:'+C[0]+'"></i><i style="flex:'+t.toolMs+';background:'+C[1]+'"></i></div>'+
  row('工具调用 · 已合并重叠区间','<span class="violet">'+sec(t.toolMs)+'</span>')+row('模型、网络及其余等待','<span class="good">'+sec(t.elapsed-t.toolMs)+'</span>')+
- row('总时长',duration(t.elapsed))+'<div class="line"></div>'+row('请求模型',safe(t.model))+row('返回模型',safe(d.reported||'未提供'))+row('请求 / 返回档位',safe(t.tier)+' / '+safe(d.reportedTier||'未提供'))+row('推理强度',safe(t.effort))+
- tip(d.flags.length?safe(d.flags.join(' · ')):'未观察到明确的重路由记录。服务端未提供标识时，无法确认实际路由。')+'</section></div>'
+ row('总时长',duration(t.elapsed))+
+ (d.flags.length?tip(safe(d.flags.join(' · '))):'')+'</section></div>'
 }
 function performancePage(t,d){
  if(!t)return '<section>没有可比较的本机记录。</section>';
- return compare(t,d)+requests(t,d)+'<section>'+title('判断规则',link('调整阈值',5))+note('全程均速以任务开始到完成的总时间为分母。至少 5 条基准，连续 '+prefs.streak+' 个完成任务各自低于历史基准 '+prefs.amber+'% 或 '+prefs.red+'% 才亮黄灯或红灯。等待时间会影响判断，无法单凭速度确认限速。')+
+ return identityPanel(t,d)+compare(t,d)+requests(t,d)+'<section>'+title('判断规则',link('调整阈值',5))+note('全程均速以任务开始到完成的总时间为分母。至少 5 条基准，连续 '+prefs.streak+' 个完成任务各自低于历史基准 '+prefs.amber+'% 或 '+prefs.red+'% 才亮黄灯或红灯。等待时间会影响判断，无法单凭速度确认限速。')+
  note('计时批次按相邻用量记录切分。扣工具后不足 0.25 秒、超过 180 秒或估速异常的批次会被排除。首 Token 延迟使用任务完成日志。')+'</section>'
-}
-function quotaPage(){
- const w=data.windows.find(x=>x.minutes===10080);
- let result='';
- if(w&&w.reset>data.at){
- const v=w.points,used=100-w.pct,past=Math.min(100,Math.max(0,(data.at-w.start)*100/(7*86400000)));
- result='<section>'+title('本周消耗进度',chip('已用 '+used+'%',used>past?'warn':''))+
- '<div class="mt">'+row('周期已过',pct(past))+track(past,C[1])+row('额度已用',pct(used))+track(used,C[0])+'</div>'+
- note('周期 '+stamp(w.start)+' 至 '+stamp(w.reset)+' · 时间进度按 7 天估算。')+row('本周期本机用量',n(w.total))+'</section>';
- }
- let html='<div class="grid equal">'+quotaCard()+result+'</div>';
- if(!w||w.reset<=data.at)return html+'<section>等待新的周额度记录，暂不预测。</section>';
- const label=w.samples>=10?'已有 '+w.samples+' 组样本':'早期估计 · '+w.samples+' 组样本';
- const eta=w.eta?(w.eta>=w.reset?'按近期节奏可用到重置':'预计 '+stamp(w.eta)+' 前后用完'):'时间样本不足';
- const steps=w.steps.slice().reverse();
- return html+'<section>'+title('剩余用量预测',chip(label,w.samples>=10?'':'warn'))+
- (w.unit?stats([['每 1% · 中位数',compact(w.unit)],['剩余可用 Token',compact(w.estimate),'good'],['折算整周 Token',compact(w.unit*100)]])+
- tip('<strong>'+eta+'</strong>'+(w.activeHours?' · 约余 '+dec(w.activeHours)+' 个活跃小时':'')+'<br>按历史中间一半样本折算，剩余约 '+compact(w.low)+'～'+compact(w.high)+' Token。'):
- note('至少需要 3 个有效的周额度变化区间，目前只显示实测进度。'))+
- note('用量按两次周额度变化间的本机 Token 除以百分点估计，含缓存。耗尽日期按周期内已观测的平均日历速度外推，活跃时间按有记录的半小时段折算。其他设备、共享额度和任务类型都可能造成偏差，结果不代表固定配额或活动资格。')+
- '</section><section>'+title('周额度变化','<button data-action="quotaCSV">导出 CSV</button>')+
- table(['记录时间','剩余变化','区间 Token','每 1%','缓存率','输出'],steps.map(x=>[stamp(x.at),x.from+'% → '+x.to+'%',n(x.tokens),n(x.each),x.tokens>x.out?pct(x.cache*100/(x.tokens-x.out)):'—',n(x.out)]),'quotahist')+
- note('只比较同一重置周期。额度百分比会取整，短区间的误差较大。')+'</section>'
 }
 function matching(){
  return data.tasks.filter(t=>(!search||[t.id,t.thread,t.place,t.model,t.effort,t.tier,t.sub?'子任务':'主任务',status(t),local(t.start)].join(' ').toLowerCase().includes(search.toLowerCase()))&&(!model||model===t.model)&&(!from||local(t.start)>=from)&&(!to||local(t.start)<=to)&&(sub==='all'||(sub==='here'?t.current:sub==='main'?!t.sub:t.sub)))
@@ -218,7 +294,7 @@ function settings(){
  ctrl('主题',select('theme',[['auto','跟随系统'],['light','浅色'],['dark','深色']],prefs.theme,'主题'))+
  ctrl('本机刷新间隔',select('refresh',['2','5','10','30'].map(x=>[x,x+' 秒']),String(prefs.refresh),'刷新间隔'))+
  ctrl('显示完整数字',check('precision'))+ctrl('精简侧栏','<button data-action="compact">进入精简模式</button>')+
- note('精简模式保留任务速度和额度，可用右上角图标展开。')+'</section>'+
+ note('精简模式保留周额度预估与当前任务速度，点右上角图标展开。')+'</section>'+
  '<section>'+title('降速预警')+ctrl('黄色阈值 · %',input('amber',5,94))+ctrl('红色阈值 · %',input('red',6,95))+ctrl('连续完成次数',input('streak',2,8))+
  note('调整后自动保存，红色阈值必须高于黄色。按同类已完成任务的全程均速判断，单次波动不触发持续降速警报。')+'<div class="gap"><button data-action="defaults">恢复默认设置</button></div></section></div>'+
  '<section>'+title('数据来源与隐私',chip(data.persistent?'本机 SQLite':'临时模式',data.persistent?'':'warn'))+
@@ -226,12 +302,12 @@ function settings(){
  row('本机日志文件',n(data.files)+' 份')+row('解析异常',n(data.errors))+
  row('官方额度读取',data.officialAt?stamp(data.officialAt):'暂不可用')+
  note('账号由本机已有记录区分。切换只影响面板统计，不更改 Codex 登录。额度由官方客户端只读查询，每 3 分钟复核，并接收可用的变更通知。离线时展示最后一次快照。')+
- note('本机 SQLite 保留最近 90 天的额度快照，不保存对话文本。任务明细从现有日志读取，导出只含统计信息和匿名编号。可手动运行技能 scripts 目录里的 TokenTray.exe 开启 Windows 托盘，双击托盘图标打开独立窗口。关闭面板并停止托盘后，服务空闲 15 分钟会退出。')+'</section>'
+ note('本机 SQLite 保留最近 90 天的额度快照，不保存对话文本。任务明细从现有日志读取，导出只含统计信息和可关联的摘要编号。若已安装桌面开关，双击「Token监测」可打开或停止监控。右上角电源按钮会关闭本机服务。')+'</section>'
 }
 
 function paint(force=false){
  document.documentElement.dataset.theme=prefs.theme==='auto'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):prefs.theme;
- document.body.classList.toggle('mini',prefs.mini);
+ document.body.classList.toggle('mini',prefs.mini);document.body.classList.toggle('full',prefs.precision);
  $('compact').innerHTML=icon(prefs.mini?8:7);$('reload').innerHTML=icon(6);
  if(!data)return;
  if(!force&&(document.activeElement?.matches('input,select')||getSelection()?.toString()))return;
@@ -240,9 +316,9 @@ function paint(force=false){
  const t=current(),d=data.details[t?.id];
  const page=prefs.mini?0:tab;
  $('nav').innerHTML=pages.map((l,i)=>'<button data-tab="'+i+'" class="'+(i===page?'active':'')+'" aria-pressed="'+(i===page)+'">'+icon(i)+l+'</button>').join('');
- $('bar').innerHTML=page<2?pick(t):'';
+ $('bar').innerHTML=page===1?pick(t):'';
  $('view').innerHTML=[overview,performancePage,quotaPage,taskPage,networkPage,settings][page](t,d);
- $('warning').textContent=(data.errors?'部分记录未能解析。':'')+(data.live?'':data.windows.length?'官方额度连接中或不可用，当前显示最近快照。':'尚未读到额度。')+(data.tasks.length&&!data.tasks.some(t=>t.current)?' 未匹配当前对话，展示所选账号最近任务。':'');
+ $('warning').textContent=(data.errors?'部分记录未能解析。':'')+(data.live?'':data.windows.length?'官方额度连接中或不可用，当前显示最近快照。':'尚未读到额度。')+(data.tasks.length&&!data.tasks.some(t=>t.current)?'':'');
  for(const [k,y,x] of held){const node=$(k);if(node){node.scrollTop=y;node.scrollLeft=x}}
  document.querySelectorAll('details').forEach((a,i)=>a.open=opened[i]||false);
  clocks()
@@ -256,6 +332,7 @@ function download(rows,name){
 document.addEventListener('click',e=>{
  const node=e.target.closest('button');if(!node)return;
  const v=node.dataset;
+ if(node.id==='shutdown')return;
  if(v.action==='refresh'){update(true);return}
  if(v.tab!=null){tab=+v.tab;pinnedBar=null;prefs.mini=false;window.scrollTo(0,0)}
  if(v.action==='compact'){prefs.mini=!prefs.mini;tab=0;window.scrollTo(0,0)}
@@ -293,17 +370,19 @@ document.addEventListener('change',e=>{
  store();paint(true)
 });
 async function update(force=false){
+ if(ended||document.hidden)return;
  if(busy){if(force)pendingRefresh=true;return}busy=true;
  try{
   const res=await fetch('/usage',{headers:{'X-Token-Monitor':'local','X-Monitor-Thread':thread,'X-Monitor-Account':acct},signal:AbortSignal.timeout(12000)});
   if(!res.ok)throw Error('offline');
-  const fresh=await res.json();
-  const t=fresh.tasks.find(x=>x.current)||fresh.tasks[0];
-  const k=[t?.id,t?.status,t?.n,t?.tools,fresh.rows.length,fresh.tasks.length,fresh.network?.length,fresh.account,fresh.officialAt,fresh.live,fresh.windows[0]?.at,Math.floor(fresh.at/60000),fresh.errors].join('|');
+  const fresh=await res.json();if(ended)return;
+  const t=fresh.tasks.find(x=>x.id===fresh.focus)||fresh.tasks[0];
+  const k=[t?.id,t?.status,JSON.stringify(fresh.details[t?.id]?.identity),t?.n,t?.tools,fresh.rows.length,fresh.tasks.length,fresh.network?.length,fresh.account,fresh.officialAt,fresh.live,fresh.windows.map(w=>[w.at,w.pct,w.samples,w.total].join(',')).join(':'),Math.floor(fresh.at/60000),fresh.errors].join('|');
   data=fresh;lastCheck=Date.now();
   if(force||k!==last||((prefs.mini||tab<2)&&t?.status==='live')){if(force||!(document.activeElement?.matches('input,select')||getSelection()?.toString())){paint(force);last=k}}
   $('connection').textContent='监控中';$('connection').className='';$('checked').textContent='检查于 '+clock(data.at,true);
  }catch(err){
+  if(ended)return;lastCheck=Date.now();
   $('connection').textContent='未连接';$('connection').className='off';
   $('warning').textContent='无法更新面板。在 Codex 输入 $token-monitor 重新连接。'+(data?' 正在显示旧记录。':'');
   last=''
@@ -311,6 +390,41 @@ async function update(force=false){
 }
 window.addEventListener('hashchange',()=>location.reload());
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>paint(true));
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)update(true)});
-setInterval(()=>{clocks();if(Date.now()-lastCheck>=(document.hidden?30000:prefs.refresh*1000)-150)update()},1000);
-paint();update(true);
+const desktop=location.hash==='#desktop';
+let ended=false,watcher,idleAt=0;
+function command(action){
+ return fetch('/'+action,{method:'POST',headers:{'X-Token-Monitor':'local'},keepalive:true});
+}
+function showStopped(){
+ if(ended)return;
+ ended=true;watcher?.close();clearInterval(timer);data=null;
+ document.querySelector('main').innerHTML='<section><h2>监控已关闭</h2><p>在 Codex 调用 $token-monitor 或使用已安装的桌面开关重新打开。现在可以关闭此窗口。</p></section>';
+ if(desktop)window.close();
+}
+function watch(){
+ if(ended||watcher||document.hidden)return;
+ watcher=new EventSource('/lifecycle');
+ watcher.onmessage=e=>{if(e.data==='stopped')showStopped()};
+}
+$('shutdown').onclick=async()=>{
+ try{const res=await command('stop');if(res.ok)showStopped();else throw Error()}
+ catch{if(!ended)$('warning').textContent='无法确认服务状态，请检查本机连接。'}
+};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){watch();update(true)}});
+window.addEventListener('pagehide',()=>{
+ watcher?.close();watcher=null;
+ if(desktop&&!ended)command('release').catch(()=>{});
+});
+window.addEventListener('pageshow',e=>{if(e.persisted){watch();update(true)}});
+const timer=setInterval(()=>{
+ if(ended)return;
+ if(document.hidden){
+   if(data&&Date.now()-idleAt>45000){
+     idleAt=Date.now();fetch('/idle',{headers:{'X-Token-Monitor':'local'}}).catch(()=>{});
+   }
+   return;
+ }
+ clocks();
+ if(Date.now()-lastCheck>=prefs.refresh*1000-150)update()
+},1000);
+paint();watch();update(true);

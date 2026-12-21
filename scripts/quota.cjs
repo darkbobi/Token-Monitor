@@ -39,7 +39,7 @@ function start(callback){
     if(notice&&!account)return;
     callback({windows,account,at:Date.now(),source:'official'});
    });
-   send('initialize',{clientInfo:{name:'local_token_monitor',title:'Token Monitor',version:'2.0.0'}},1);timeout();
+   send('initialize',{clientInfo:{name:'local_token_monitor',title:'Token Monitor',version:'3.1.0'}},1);timeout();
  }
  connect();return stop;
 }

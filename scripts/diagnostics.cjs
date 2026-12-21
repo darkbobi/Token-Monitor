@@ -12,16 +12,7 @@ function mark(a,p){
  if(p.type==='item_completed'){
   if(/ToolCall|CommandExecution|FileChange|Search|ImageView|ImageGeneration/.test(p.item?.type||''))a.tools=true;
  }
- if(p.type==='model_reroute'||p.type==='model_rerouted'){
-  a.rerouted=true;
-  a.routeTo=safe(p.to_model||p.to);
- }
- if(p.type==='raw_response_completed'&&!p.guardian){
-   const model=safe(p.model||p.usage_metadata?.model);
-   const service=tier(p.service_tier||p.usage_metadata?.service_tier);
-   if(model){a.reported=model;if(a.model&&model!==a.model)a.modelMismatch=true}
-   if(service)a.reportedTier=service;
- }
+
 }
 function classify(msg,target){
  const s=msg.split('}: ').at(-1);

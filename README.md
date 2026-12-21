@@ -1,18 +1,31 @@
-# Token监测
+# Token监测 · Token Monitor for Codex
 
-[MIT 许可证](LICENSE) · [版权与第三方说明](NOTICE.md) · [隐私说明](PRIVACY.md) · [安全报告](SECURITY.md)
+**Codex Token 用量监控、周额度预测与模型指纹对照**，支持 Codex 侧栏与 Windows 桌面手动开关。
 
-在 Codex 侧栏查看本轮任务的输出速度、Token 用量和订阅剩余额度。面板运行在本机，支持 Windows 托盘和跟随 ChatGPT 桌面应用启动。
+A local Codex usage monitor for Windows. Track token usage, five-hour and weekly quotas, output speed, and model fingerprints when available. No npm dependencies.
 
-这是独立开发的 Codex 技能，调用名为 `$token-monitor`。项目不隶属于 OpenAI。
+[中文主页](https://darkbobi.github.io/Token-Monitor/) · [English guide](https://darkbobi.github.io/Token-Monitor/en/) · [下载 v3.1.0 ZIP](https://github.com/darkbobi/Token-Monitor/archive/refs/tags/v3.1.0.zip) · [版本说明](https://github.com/darkbobi/Token-Monitor/releases/tag/v3.1.0) · [MIT](LICENSE)
 
-## 快速开始
+[![Token Monitor for Codex 演示图，含虚构的额度和速度示例](docs/cover.png)](https://darkbobi.github.io/Token-Monitor/)
 
-推荐使用 Windows 10 / 11 x64、Node.js 24 和已登录的 Codex 桌面应用。无需安装 npm 依赖。先用 Codex 完成一次任务，让本机生成会话记录。
+## 如何安装
 
-### 直接试用
+准备 Windows 10 / 11 x64、[Node.js 24](https://nodejs.org/) 和已登录的 Codex 客户端。请先完成一次任务，让本机生成用量日志。Windows 桌面开关和托盘需要系统 .NET Framework 编译器及默认安装在 Program Files 的 Node.js。
 
-在 PowerShell 中运行以下命令。
+解压 ZIP，在含有 `install.ps1` 的目录中打开 PowerShell，检查[安装脚本](install.ps1)后选择一种方式。
+
+| 命令 | 效果 |
+| --- | --- |
+| `.\install.ps1 -Desktop` | 安装技能及「Token监测」桌面快捷方式。双击启动，再双击停止。无需登录自启 |
+| `.\install.ps1` | 只安装 Codex 技能和网页面板 |
+| `.\install.ps1 -Tray` | 额外编译托盘程序，手动运行安装目录下的 `scripts\TokenTray.exe` |
+| `.\install.ps1 -FollowChatGPT` | 可选登录联动，添加当前用户的启动快捷方式并立即启动助手 |
+
+重开 Codex，在目标对话输入 **`$token-monitor`**，可在侧栏查看该对话的任务。桌面模式优先展示正在进行的主任务，多个任务同时运行时优先选择最新开始的任务。点击右上角电源按钮可停止本机服务。启用了托盘或登录联动的用户需先退出托盘，以免助手重新启动服务。
+
+登录联动只适用于能识别到 `OpenAI.Codex` 安装目录和 `ChatGPT.exe` 的 Windows 版本，不能和 `-Desktop` 同时安装。助手会在 ChatGPT 运行期间维持服务。普通模式关闭所有页面和托盘后，服务空闲约 15 分钟会退出。
+
+### 只想先试用
 
 ```powershell
 git clone https://github.com/darkbobi/Token-Monitor.git
@@ -20,60 +33,45 @@ Set-Location Token-Monitor
 node .\scripts\open.cjs
 ```
 
-打开终端打印的本机地址。它通常是 [http://127.0.0.1:47683/](http://127.0.0.1:47683/)。如果地址包含 `#` 和一段会话摘要，请保留完整地址，以便定位当前对话。没有可用摘要时，面板会提示并展示最近任务。
+在浏览器打开终端返回的完整地址。端口为 `127.0.0.1:47683`。旧书签显示「连接被拒绝」时，可再次运行启动命令。
 
-### 装到 Codex 侧栏
+<a id="upgrade"></a>
 
-在仓库根目录执行下面的安装命令。脚本会复制技能到当前用户的 `.codex\skills\token-monitor`，已有同名目录时会停止。仅需网页面板可跳过托盘组件。
+## 旧版升级和卸载
 
-```powershell
-.\install.ps1
-```
+1. 若启用过联动，按 Win + R 输入 `shell:startup`，移除 `ChatGPT Token Monitor.lnk`。退出托盘和面板，等待旧服务停止。
+2. 把 `%USERPROFILE%\.codex\skills\token-monitor` 移至技能目录之外备份。如已创建同名桌面快捷方式，也先将它移走。安装脚本遇到已有目录或同名快捷方式会停止。
+3. 升级时，从新版本源码目录运行上面的安装命令。卸载时，无需再安装。历史额度数据库单独保留，可按[隐私说明](PRIVACY.md)清理。
 
-重新打开 Codex，在目标对话中输入 **`$token-monitor`**。如果看不到内置浏览器，可以手动运行安装目录中的 `scripts\open.cjs` 并打开其返回的地址。服务空闲 15 分钟会退出，直接点旧书签可能出现连接被拒绝。再次调用技能就能启动服务。
+## 面板里能看到什么
 
-### 可选的 Windows 托盘
-
-以下三种安装方式任选一种。安装脚本默认不会添加登录启动项。
-
-| 安装命令 | 效果 |
+| 页面 | 可查信息 |
 | --- | --- |
-| ` .\install.ps1 ` | 仅安装技能和本机面板 |
-| ` .\install.ps1 -Tray ` | 另用系统 .NET Framework 编译托盘工具，手动运行 `scripts\TokenTray.exe` |
-| ` .\install.ps1 -FollowChatGPT ` | 编译工具并在当前用户的启动文件夹添加快捷方式，立即启动联动助手 |
+| 总览 | 整周 Token 预估、剩余可用量、重置时间、近 60 秒输出均速与缓存占比 |
+| 性能 | 首 Token 延迟、工具耗时、同类任务基准、降速提示和模型指纹 |
+| 额度 | 5 小时与每周剩余百分比、本周与历史权重、样本明细及 CSV 导出 |
+| 任务 | 按会话、日期、模型筛选，查看请求批次、用量热力图与导出 |
+| 网络 | 本机日志中能识别的 HTTP 403、连接失败和重试事件 |
+| 设置 | 主题、精简模式、账号统计范围、显示精度、刷新周期和降速阈值 |
 
-联动模式适用于 Windows 安装包名为 `OpenAI.Codex` 且进程名为 `ChatGPT.exe` 的版本。助手在登录后等待应用启动，检测到应用后维持本机监控服务，双击托盘图标可打开独立面板。它不会自动打开侧栏标签，无法识别其他发行渠道时可手动启动。应用完全退出后助手停止保活，若仍有打开的面板，服务会继续运行。
+### 周额度如何折算成 Token？
 
-## 如何看数据
+剩余百分比来自已登录的客户端额度接口或本机快照。面板用额度下降区间内的本机输入与输出总量除以下降百分点，估算每 1% 对应多少 Token。缓存输入已包含在内。
 
-| 页面 | 用途 |
-| --- | --- |
-| 总览 | 在本轮、上一轮之间切换，查看近 60 秒输出均速、每分钟用量及缓存占比 |
-| 性能 | 按同类任务比较全程均速，查看首 Token 延迟、工具耗时、请求模型和可用的服务端返回信息 |
-| 额度 | 区分官方接口与本机快照，查看 5 小时和每周重置倒计时、消耗速度与估计区间 |
-| 任务 | 以会话、日期、模型等筛选，展开用量批次，导出 CSV |
-| 网络 | 查看本机可识别的 HTTP 403、连接失败和重试日志 |
-| 设置 | 切换主题、刷新间隔、精简模式、账号统计范围和降速预警阈值 |
+同一账号近 28 天最多取 3 个历史周期，排除本地有记录的降幅不足一半的周期。历史有效区间达到 3 个时，可在本周刚重置时提供参考。本周每增加 1 个有效区间，当前周期权重增加 10 个百分点。达到 10 个后完全使用本周数据。没有可靠历史时，只用本周已记录的区间，完全没有样本则不显示推算值。
 
-**速度**按日志批次统计。全程均速包含工具调用和等待，扣工具估速只减去已记录的工具时间，仍可能包含推理、排队和网络等待。同类任务连续变慢会触发提示，单凭速度无法确定限流或模型路由。缺少返回模型时显示「未提供」。
+模型组合、缓存、其他设备和额度取整都会影响结果。预估仅用于安排用量，不能当作官方固定配额或 API 账单。
 
-**额度**优先通过本机 Codex app-server 的 `account/rateLimits/read` 获取，结合带时间戳的日志快照展示。剩余 Token 按当前周期内的本机用量和百分点变化估算。缓存、模型、其他设备及账号使用情况都会影响估计，结果仅供参考。API 平台账单请在相应平台查看。
+### 模型指纹能确认后台模型吗？
 
-## 隐私与运行范围
+面板区分请求名称、返回标识、重路由记录和可用的 `system_fingerprint`。历史关联要求指纹和返回名称出现在同一个主响应中。自动审查记录不参与主模型比对。指纹可能由多个模型共用，速度和上下文窗口也无法单独证明模型身份。证据不足时会显示「实际模型未确认」。
 
-- 服务只监听 `127.0.0.1:47683`，无需输入 API Key。账号额度查询使用已登录的 Codex 客户端，可能连接官方服务。仅在可信的本机环境使用，避免把端口映射到公网。
-- 本地解析 `CODEX_HOME`（默认 `~/.codex`）下的会话日志及可用的诊断日志。用量数据库仅保存账号摘要和额度快照，默认保留 90 天，位于 `%LOCALAPPDATA%\CodexTokenMonitor\monitor.sqlite`。
-- CSV 含用量、时间和可关联的摘要编号等信息。分享文件或截图前请自行检查。无需把本机日志、额度数据库或登录文件放进仓库。
-- 诊断字段取决于客户端版本。无法读取官方接口时可查本机快照，数据不足时部分预测或指标可能为空。
+## 本地运行与开发
 
-## 测试与卸载
+- 服务仅监听本机。额度查询可通过 Codex 客户端访问官方服务。无需在面板里输入 API Key。请勿向公网暴露端口、登录凭据或原始日志。
+- 面板隐藏时暂停完整用量刷新。输出速度包含等待，扣工具估速只减去已记录的工具时间。
+- 执行 `node --test tests/*.test.cjs` 运行合成测试。项目主页位于 `docs/`，使用静态示例，网页不会访问本机监控端口。
 
-运行 `node --test tests/analytics.test.cjs`。测试使用合成数据和临时 SQLite 库，覆盖额度重置、账号隔离、子任务去重、重叠工具计时和离线回退。
+[隐私说明](PRIVACY.md) · [安全报告](SECURITY.md) · [第三方说明](NOTICE.md) · [提交问题](https://github.com/darkbobi/Token-Monitor/issues)
 
-要停用联动，请按 Win + R 并输入 `shell:startup`，移除 `ChatGPT Token Monitor.lnk`。在系统托盘退出助手，关闭面板，等待本机服务空闲退出。确认不再需要后，可移除安装的 `token-monitor` 技能目录。历史额度数据库独立保存在上述本机目录，卸载技能不会删除它。
-
-## 开源许可
-
-Copyright (c) 2026 darkbobi
-
-本项目采用 [MIT 许可证](LICENSE)。允许商用、修改和闭源分发，请在软件副本或实质性部分中保留版权声明和许可声明。安装脚本会将许可原文一同复制到技能目录。详情见[版权与第三方说明](NOTICE.md)。
+Copyright (c) 2026 darkbobi · [MIT License](LICENSE)。独立社区项目，与 OpenAI 无隶属关系。

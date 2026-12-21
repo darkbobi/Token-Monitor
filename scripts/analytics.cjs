@@ -1,6 +1,7 @@
 'use strict';
 const D=require('./diagnostics.cjs'),{key}=require('./quota.cjs');
 const DAY=86400000;
+const F=require('./identity.cjs');
 function union(spans,from,to){
  let total=0,cursor=from;
  for(const [start,end] of spans){
@@ -100,7 +101,10 @@ function snapshot(records,thread,account,home,official,store,snap){
  if(official?.account===acct)history.push(official);
  const persistent=store.save(acct,history);
  const series=(persistent?store.get(acct):history).sort((a,b)=>a.at-b.at);
- const windows=forecast(series,events,now);
+ const windows=forecast(series,events,now).filter(w=>w.minutes!==10080);
+ const week=require('./weekly.cjs').weekly(series,events,now);
+ if(week)windows.push(week);
+ const measured=new Map();
  const log=D.logs(home,now),seen=new Set(),hist=[],tasks=[],rows=new Map();
  for(const e of events){
   const t=Math.floor(e.t/3600000)*3600000,k=t+'-'+e.model;
@@ -113,7 +117,7 @@ function snapshot(records,thread,account,home,official,store,snap){
     if(!a.id||seen.has(a.id))continue;seen.add(a.id);
     const sub=!!s.sub||a.model==='codex-auto-review';
     if(!sub&&a.status==='done')hist.push(a);
-    const metrics=measure(a,now);
+    const metrics=measure(a,now);measured.set(a,metrics);
     const {requests,...compact}=metrics;
     const status=a.status==='live'&&now-(a.points.at(-1)?.t||a.start)>3600000?'stale':a.status;
     tasks.push({id:key(a.id).slice(0,12),thread:s.key.slice(0,6),place:s.place,sub,parent:s.parent?.slice(0,6),current:s.key===thread,index,status,
@@ -122,23 +126,26 @@ function snapshot(records,thread,account,home,official,store,snap){
    }
  }
  tasks.sort((a,b)=>b.start-a.start);hist.sort((a,b)=>b.end-a.end);
- const current=tasks.find(t=>t.current)||tasks.find(t=>!t.sub)||tasks[0];
+ const current=tasks.find(t=>t.current)||tasks.find(t=>!t.sub&&t.status==='live')||tasks.find(t=>!t.sub)||tasks[0];
  const timeline=log.ok?log.events.map(e=>({t:e.t,values:e.values,delay:e.delay,here:e.thread===target?.tid})).sort((a,b)=>b.t-a.t):null;
  const seriesByTask={};
+ const detailed=new Set([current,...tasks.filter(t=>t.current).slice(0,2)]);
  for(const t of tasks){
    const {_s:s,_a:a,_requests:req}=t;
+   delete t._s;delete t._a;delete t._requests;
+   // Only the two comparison views need per-task peer scoring.
+   if(!detailed.has(t)){seriesByTask[t.id]={requests:req};continue}
    const d=D.score(a,hist,now,log,s.tid,s.turns[t.index+1]);
    const recent=hist.filter(b=>b.end<=a.start&&b.model===a.model&&b.effort===a.effort&&!!b.tools===!!a.tools&&(!t.tier||!(log.tags.get(b.id)||b.tier)||(log.tags.get(b.id)||b.tier)===t.tier)&&b.out>0).slice(0,30);
-   const candidates=recent.filter(b=>{const x=measure(b,now);return x.active&&x.coverage>=b.points.length*.5&&x.output>=60});
+   const candidates=recent.filter(b=>{const x=measured.get(b);return x.active&&x.coverage>=b.points.length*.5&&x.output>=60});
    const matched=candidates.filter(b=>{
-    const x=measure(b,now);
+    const x=measured.get(b);
     return Math.abs(Math.log2((x.output+1)/(t.output+1)))<=2&&Math.abs(Math.log2((x.input/b.points.length+1000)/(t.input/Math.max(t.n,1)+1000)))<=1.6
    });
    const group=(matched.length>=5?matched:candidates).slice(0,20);
-   const activeRates=group.map(b=>measure(b,now).active);
-   seriesByTask[t.id]={...d,requests:req,peers:activeRates,similar:matched.length>=5,
+   const activeRates=group.map(b=>measured.get(b).active);
+   seriesByTask[t.id]={...d,identity:F.inspect(a,hist,home),requests:req,peers:activeRates,similar:matched.length>=5,
       activeBase:activeRates.length>=5?D.median(activeRates):null};
-   delete t._s;delete t._a;delete t._requests;
  }
  return {at:now,files:sources.length,errors:snap.errors,persistent,windows,rows:[...rows.values()],tasks,details:seriesByTask,focus:current?.id,
     accounts:accounts.map((a,i)=>({id:a,label:'账号 '+(i+1),online:a===official?.account})),account:acct,

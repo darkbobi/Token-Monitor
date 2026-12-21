@@ -1,4 +1,4 @@
 interface:
   display_name: "Token监测"
-  short_description: "在 Codex 侧栏实时查看本机消耗、模型分布和订阅剩余额度"
+  short_description: "在 Codex 侧栏实时查看Token 用量、周额度预测、输出速度和模型指纹"
   default_prompt: "使用 $token-monitor 在 Codex 里打开我的用量面板。"
